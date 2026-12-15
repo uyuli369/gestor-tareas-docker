@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organizador de Tareas</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;background:#f4f6f8;color:#222}
+h1{text-align:center}
+form,.bar{background:#fff;padding:1rem;border-radius:8px;margin-bottom:1rem;display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+input,select,button{padding:.5rem;border:1px solid #ccc;border-radius:6px;font-size:1rem}
+input[type=text]{flex:1;min-width:160px}
+button{cursor:pointer;background:#2563eb;color:#fff;border:none}
+button.sec{background:#6b7280}
+button.del{background:#dc2626}
+ul{list-style:none;padding:0}
+li{background:#fff;padding:.8rem 1rem;border-radius:8px;margin-bottom:.5rem;display:flex;align-items:center;gap:.7rem;border-left:5px solid transparent}
+li.overdue{border-left-color:#dc2626}
+li.done .title{text-decoration:line-through;color:#888}
+.info{flex:1}
+.desc{font-size:.85rem;color:#666}
+.due{font-size:.8rem;color:#777}
+.late{color:#dc2626;font-weight:600}
+.badge{font-size:.75rem;padding:.15rem .5rem;border-radius:99px;color:#fff}
+.alta{background:#dc2626}.media{background:#d97706}.baja{background:#16a34a}
+</style>
+</head>
+<body>
+<h1>Organizador de Tareas</h1>
+
+<form id="form">
+  <input type="text" id="title" placeholder="Título" required maxlength="120">
+  <input type="text" id="description" placeholder="Descripción">
+  <select id="priority">
+    <option value="alta">alta</option>
+    <option value="media" selected>media</option>
+    <option value="baja">baja</option>
+  </select>
+  <input type="date" id="due" title="Fecha límite">
+  <button type="submit" id="save">Agregar</button>
+  <button type="button" id="cancel" class="sec" style="display:none">Cancelar</button>
+</form>
+
+<div class="bar">
+  <input type="text" id="search" placeholder="Buscar por título...">
+  <select id="f-state">
+    <option value="">Todas</option>
+    <option value="false">Pendientes</option>
+    <option value="true">Completadas</option>
+  </select>
+</div>
+
+<ul id="list"></ul>
+
+<script>
+const api = '/api/tasks';
+let editId = null;
+const $ = id => document.getElementById(id);
+
+async function load() {
+  const p = new URLSearchParams();
+  if ($('search').value) p.set('q', $('search').value);
+  if ($('f-state').value) p.set('done', $('f-state').value);
+
+  const ul = $('list');
+  ul.innerHTML = '';
+  let tasks;
+  try {
+    tasks = await (await fetch(`${api}?${p}`)).json();
+  } catch (e) {
+    ul.innerHTML = '<li>No se pudieron cargar las tareas.</li>';
+    return;
+  }
+  if (!tasks.length) { ul.innerHTML = '<li>No hay tareas.</li>'; return; }
+
+  tasks.forEach(t => {
+    const li = document.createElement('li');
+    if (t.done) li.classList.add('done');
+    if (t.overdue) li.classList.add('overdue');
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = t.done;
+    cb.onchange = () => send('PUT', `${api}/${t.id}`, { done: cb.checked });
+
+    const info = document.createElement('div'); info.className = 'info';
+    const title = document.createElement('div'); title.className = 'title'; title.textContent = t.title;
+    const desc = document.createElement('div'); desc.className = 'desc'; desc.textContent = t.description || '';
+    info.append(title, desc);
+    if (t.due_date) {
+      const due = document.createElement('div'); due.className = 'due';
+      const [y, m, d] = t.due_date.split('-');
+      due.textContent = 'Vence: ' + new Date(y, m - 1, d).toLocaleDateString('es') + (t.overdue ? ' (vencida)' : '');
+      if (t.overdue) due.classList.add('late');
+      info.append(due);
+    }
+
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + t.priority; badge.textContent = t.priority;
+
+    const ed = document.createElement('button');
+    ed.className = 'sec'; ed.textContent = 'Editar'; ed.onclick = () => startEdit(t);
+
+    const del = document.createElement('button');
+    del.className = 'del'; del.textContent = 'Borrar';
+    del.onclick = () => { if (confirm('¿Borrar la tarea?')) send('DELETE', `${api}/${t.id}`); };
+
+    li.append(cb, info, badge, ed, del);
+    ul.append(li);
+  });
+}
+
+async function send(method, url, body) {
+  try {
+    const r = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    if (!r.ok) { const e = await r.json(); alert(e.error || 'Error'); }
+  } catch (e) {
+    alert('No se pudo conectar con el servidor');
+  }
+  load();
+}
+
+function startEdit(t) {
+  editId = t.id;
+  $('title').value = t.title;
+  $('description').value = t.description || '';
+  $('priority').value = t.priority;
+  $('due').value = t.due_date || '';
+  $('save').textContent = 'Actualizar';
+  $('cancel').style.display = 'inline-block';
+}
+
+function resetForm() {
+  editId = null;
+  $('form').reset();
+  $('save').textContent = 'Agregar';
+  $('cancel').style.display = 'none';
+}
+
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const body = {
+    title: $('title').value,
+    description: $('description').value,
+    priority: $('priority').value,
+    due_date: $('due').value || null
+  };
+  if (editId) await send('PUT', `${api}/${editId}`, body);
+  else await send('POST', api, body);
+  resetForm();
+};
+$('cancel').onclick = resetForm;
+$('search').oninput = load;
+$('f-state').onchange = load;
+load();
+</script>
+</body>
+</html>

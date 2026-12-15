@@ -1,0 +1,55 @@
+services:
+  frontend:
+    build: ./frontend
+    image: tareas-frontend:1.0
+    container_name: tareas_frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    networks:
+      - tareas_net
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    image: tareas-backend:1.0
+    container_name: tareas_backend
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: tareas
+      DB_USER: tareas_user
+      DB_PASSWORD: tareas_pass
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - tareas_net
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    container_name: tareas_db
+    environment:
+      POSTGRES_DB: tareas
+      POSTGRES_USER: tareas_user
+      POSTGRES_PASSWORD: tareas_pass
+    volumes:
+      - tareas_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tareas_user -d tareas"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - tareas_net
+    restart: unless-stopped
+
+volumes:
+  tareas_data:
+
+networks:
+  tareas_net:
+    driver: bridge
